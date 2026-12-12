@@ -95,6 +95,7 @@ class BanglaVoiceImeService : InputMethodService() {
     )
 
     private val enRows = listOf(
+        listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
         listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
         listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
         listOf("⇧", "z", "x", "c", "v", "b", "n", "m", "⌫")
@@ -263,6 +264,7 @@ class BanglaVoiceImeService : InputMethodService() {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     vibrateTick()
+                    closePopups()
                     performSmartBackspace()
                     resetBanglaHomeRow()
                     deleteRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -325,14 +327,18 @@ class BanglaVoiceImeService : InputMethodService() {
 
         val vmodeBtn = Button(this).apply {
             text = "• " + vmodeLabel(voiceMode) + " ▾"
-            textSize = 11.5f
+            textSize = 12f
             isAllCaps = false
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            minHeight = 0
+            minimumHeight = 0
             setTextColor(theme.textColor)
-            background = roundedBg(theme.fnKeyColor, dp(16))
+            background = roundedBg(theme.fnKeyColor, dp(17))
             customTypeface?.let { typeface = it }
-            setPadding(dp(12), 0, dp(12), 0)
-            layoutParams = LinearLayout.LayoutParams(0, dp(30), 1f).apply {
-                setMargins(dp(10), 0, dp(10), 0)
+            setPadding(dp(10), 0, dp(10), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply {
+                setMargins(dp(8), 0, dp(8), 0)
             }
             setOnClickListener {
                 vibrateTick()
@@ -412,12 +418,17 @@ class BanglaVoiceImeService : InputMethodService() {
         listOf("bn" to "বাংলা", "en" to "English", "banglish" to "বাংলিশ", "bn2en" to "বাংলা→EN").forEach { (code, lbl) ->
             val b = Button(this).apply {
                 text = lbl
-                textSize = 11.5f
+                textSize = 12f
                 isAllCaps = false
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(dp(4), 0, dp(4), 0)
                 setTextColor(if (voiceMode == code) theme.enterTextColor else theme.textColor)
-                background = roundedBg(if (voiceMode == code) theme.accentColor else theme.fnKeyColor, dp(14))
+                background = roundedBg(if (voiceMode == code) theme.accentColor else theme.fnKeyColor, dp(16))
                 customTypeface?.let { typeface = it }
-                layoutParams = LinearLayout.LayoutParams(0, dp(30), 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
                 setOnClickListener {
                     vibrateTick()
                     voiceMode = code
@@ -441,11 +452,16 @@ class BanglaVoiceImeService : InputMethodService() {
         ThemeRegistry.themes.take(4).forEach { th ->
             val b = Button(this).apply {
                 text = th.name.split(" ").first()
-                textSize = 11f
+                textSize = 12f
                 isAllCaps = false
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(dp(4), 0, dp(4), 0)
                 setTextColor(if (curId == th.id) theme.enterTextColor else theme.textColor)
-                background = roundedBg(if (curId == th.id) theme.accentColor else theme.fnKeyColor, dp(12))
-                layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
+                background = roundedBg(if (curId == th.id) theme.accentColor else theme.fnKeyColor, dp(14))
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
                 setOnClickListener {
                     prefs.edit().putString("theme", th.id).apply()
                     toolsOpen = false
@@ -751,6 +767,10 @@ class BanglaVoiceImeService : InputMethodService() {
                         text = display
                         textSize = if (keyLabel == "⇧" || keyLabel == "123") 15.5f else 21.5f
                         isAllCaps = false
+                        includeFontPadding = false
+                        gravity = Gravity.CENTER
+                        minHeight = 0
+                        minimumHeight = 0
                         customTypeface?.let { typeface = it }
                         setPadding(0, 0, 0, 0)
                         val isFn = keyLabel == "⇧" || keyLabel == "123"
@@ -761,6 +781,7 @@ class BanglaVoiceImeService : InputMethodService() {
                         }
                         setOnClickListener {
                             vibrateTick()
+                            closePopups()
                             if (diacriticBarOpen) {
                                 diacriticBarOpen = false
                                 buildDiacriticBar()
@@ -833,7 +854,7 @@ class BanglaVoiceImeService : InputMethodService() {
             background = roundedBg(theme.fnKeyColor, dp(6))
             setPadding(0, 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(0, dp(42), 0.95f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
-            setOnClickListener { vibrateTick(); currentInputConnection?.commitText(commaChar, 1); resetBanglaHomeRow() }
+            setOnClickListener { vibrateTick(); closePopups(); currentInputConnection?.commitText(commaChar, 1); resetBanglaHomeRow() }
         })
 
         bottomRow.addView(ImageButton(this).apply {
@@ -872,6 +893,7 @@ class BanglaVoiceImeService : InputMethodService() {
                     mainHandler.removeCallbacks(holdTask)
                     if (!holdTriggered) {
                         vibrateTick()
+                        closePopups()
                         currentInputConnection?.commitText(" ", 1)
                         resetBanglaHomeRow()
                     } else {
@@ -894,7 +916,7 @@ class BanglaVoiceImeService : InputMethodService() {
             background = roundedBg(theme.fnKeyColor, dp(6))
             setPadding(0, 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(0, dp(42), 0.95f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
-            setOnClickListener { vibrateTick(); currentInputConnection?.commitText(dotChar, 1); resetBanglaHomeRow() }
+            setOnClickListener { vibrateTick(); closePopups(); currentInputConnection?.commitText(dotChar, 1); resetBanglaHomeRow() }
         })
 
         bottomRow.addView(ImageButton(this).apply {
@@ -903,7 +925,7 @@ class BanglaVoiceImeService : InputMethodService() {
             background = roundedBg(theme.fnKeyColor, dp(20))
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             layoutParams = LinearLayout.LayoutParams(0, dp(42), 1.5f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
-            setOnClickListener { vibrateTick(); currentInputConnection?.commitText("\n", 1); resetBanglaHomeRow() }
+            setOnClickListener { vibrateTick(); closePopups(); currentInputConnection?.commitText("\n", 1); resetBanglaHomeRow() }
         })
 
         keysContainer.addView(bottomRow)
@@ -916,6 +938,21 @@ class BanglaVoiceImeService : InputMethodService() {
             btn.text = if (activeConsonant != null) activeConsonant + karMap[idx] else baseRows[idx]
         }
         bnRiButton?.text = if (activeConsonant != null) activeConsonant + "ৃ" else "ঋ"
+    }
+
+    private fun closePopups() {
+        if (clipOpen) {
+            clipOpen = false
+            clipboardPanel.visibility = View.GONE
+        }
+        if (toolsOpen) {
+            toolsOpen = false
+            toolsPanel.visibility = View.GONE
+        }
+        if (vmodeMenuOpen) {
+            vmodeMenuOpen = false
+            vmodeDropdown.visibility = View.GONE
+        }
     }
 
     private fun resetBanglaHomeRow() {
@@ -944,7 +981,11 @@ class BanglaVoiceImeService : InputMethodService() {
                 setTextColor(theme.accentColor)
                 background = roundedBg(theme.keyColor, dp(8))
                 customTypeface?.let { typeface = it }
-                setPadding(dp(12), dp(2), dp(12), dp(2))
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(0, 0, 0, 0)
                 layoutParams = LinearLayout.LayoutParams(dp(56), dp(36)).apply { setMargins(dp(4), 0, dp(4), 0) }
                 setOnClickListener {
                     vibrateTick()
