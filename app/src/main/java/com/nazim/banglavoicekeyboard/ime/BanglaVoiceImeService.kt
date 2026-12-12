@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.Manifest
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -62,6 +64,7 @@ class BanglaVoiceImeService : InputMethodService() {
     private var diacriticBarOpen = false
     private var bnRow1Buttons = mutableListOf<Button>()
     private var bnRiButton: Button? = null
+    private var topMicBtn: ImageButton? = null
     private var voiceMode = "bn"
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
@@ -245,17 +248,27 @@ class BanglaVoiceImeService : InputMethodService() {
         else -> "বাংলা ভয়েস"
     }
 
+    private fun performSmartBackspace() {
+        val ic = currentInputConnection ?: return
+        val selected = ic.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) {
+            ic.commitText("", 1)
+        } else {
+            ic.deleteSurroundingText(1, 0)
+        }
+    }
+
     private fun attachHoldBackspace(btn: View) {
         btn.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     vibrateTick()
-                    currentInputConnection?.deleteSurroundingText(1, 0)
+                    performSmartBackspace()
                     resetBanglaHomeRow()
                     deleteRunnable?.let { mainHandler.removeCallbacks(it) }
                     val r = object : Runnable {
                         override fun run() {
-                            currentInputConnection?.deleteSurroundingText(1, 0)
+                            performSmartBackspace()
                             resetBanglaHomeRow()
                             mainHandler.postDelayed(this, 55)
                         }
@@ -343,8 +356,11 @@ class BanglaVoiceImeService : InputMethodService() {
             setColorFilter(if (isListening) Color.WHITE else theme.textColor)
             background = roundedBg(if (isListening) Color.parseColor("#EF4444") else theme.keyColor, dp(18))
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                setMargins(dp(6), 0, 0, 0)
+            }
         }
+        topMicBtn = micBtn
         var micHoldTriggered = false
         val micHoldTask = Runnable {
             micHoldTriggered = true
@@ -957,19 +973,36 @@ class BanglaVoiceImeService : InputMethodService() {
         renderKeyboard()
     }
 
+    private fun updateMicButtonVisual() {
+        val prefs = getSharedPreferences("kb_prefs", Context.MODE_PRIVATE)
+        val theme = ThemeRegistry.getById(prefs.getString("theme", "dark-charcoal") ?: "dark-charcoal")
+        topMicBtn?.apply {
+            setColorFilter(if (isListening) Color.WHITE else theme.textColor)
+            background = roundedBg(if (isListening) Color.parseColor("#EF4444") else theme.keyColor, dp(18))
+        }
+    }
+
     private fun muteBeepTemporarily(mute: Boolean) {
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
             val dir = if (mute) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, 0)
-                am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, dir, 0)
-                am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, dir, 0)
             }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     private fun startVoiceTyping(silent: Boolean = false) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Toast.makeText(this, "মাইক্রোফোন পারমিশন দিন (Voice Keyboard Pro অ্যাপ থেকে)", Toast.LENGTH_SHORT).show()
+            isListening = false
+            continuousVoice = false
+            isVoiceHeld = false
+            updateMicButtonVisual()
+            return
+        }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             Toast.makeText(this, "ডিভাইসে ভয়েস ইঞ্জিন পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
             return
@@ -977,7 +1010,7 @@ class BanglaVoiceImeService : InputMethodService() {
         isListening = true
         voiceStatusText.visibility = View.VISIBLE
         voiceStatusText.text = (if (continuousVoice) "চলছে... (" else "শুনছি... (") + vmodeLabel(voiceMode) + ")"
-        buildToolbar()
+        updateMicButtonVisual()
 
         mainHandler.post {
             try {
@@ -986,7 +1019,7 @@ class BanglaVoiceImeService : InputMethodService() {
                     mainHandler.postDelayed({ muteBeepTemporarily(false) }, 380)
                 }
                 if (speechRecognizer == null) {
-                    speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+                    speechRecognizer = SpeechRecognizer.createSpeechRecognizer(applicationContext).apply {
                         setRecognitionListener(object : RecognitionListener {
                             override fun onReadyForSpeech(params: Bundle?) {}
                             override fun onBeginningOfSpeech() {}
@@ -994,23 +1027,34 @@ class BanglaVoiceImeService : InputMethodService() {
                             override fun onBufferReceived(buffer: ByteArray?) {}
                             override fun onEndOfSpeech() {}
                             override fun onError(error: Int) {
-                                if ((continuousVoice || isVoiceHeld) && isListening) {
-                                    mainHandler.postDelayed({ if (isListening) startVoiceTyping(true) }, 220)
+                                val retryable = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                                    error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                                if (retryable && (continuousVoice || isVoiceHeld) && isListening) {
+                                    mainHandler.postDelayed({ if (isListening) startVoiceTyping(true) }, 250)
                                 } else {
+                                    if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) {
+                                        try { speechRecognizer?.destroy() } catch (_: Throwable) {}
+                                        speechRecognizer = null
+                                    }
+                                    if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                                        Toast.makeText(this@BanglaVoiceImeService, "মাইক্রোফোন পারমিশন প্রয়োজন", Toast.LENGTH_SHORT).show()
+                                    }
                                     isListening = false
+                                    continuousVoice = false
+                                    isVoiceHeld = false
                                     voiceStatusText.visibility = View.GONE
-                                    buildToolbar()
+                                    updateMicButtonVisual()
                                 }
                             }
                             override fun onResults(results: Bundle?) {
                                 val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                                 if (!spoken.isNullOrBlank()) handleSpokenText(spoken)
                                 if ((continuousVoice || isVoiceHeld) && isListening) {
-                                    mainHandler.postDelayed({ if (isListening) startVoiceTyping(true) }, 120)
+                                    mainHandler.postDelayed({ if (isListening) startVoiceTyping(true) }, 140)
                                 } else {
                                     isListening = false
                                     voiceStatusText.visibility = View.GONE
-                                    buildToolbar()
+                                    updateMicButtonVisual()
                                 }
                             }
                             override fun onPartialResults(partialResults: Bundle?) {
@@ -1030,11 +1074,15 @@ class BanglaVoiceImeService : InputMethodService() {
                     putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 10000L)
                 }
                 speechRecognizer?.startListening(intent)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 muteBeepTemporarily(false)
+                try { speechRecognizer?.destroy() } catch (_: Throwable) {}
+                speechRecognizer = null
                 isListening = false
+                continuousVoice = false
+                isVoiceHeld = false
                 voiceStatusText.visibility = View.GONE
-                buildToolbar()
+                updateMicButtonVisual()
             }
         }
     }
@@ -1042,9 +1090,10 @@ class BanglaVoiceImeService : InputMethodService() {
     private fun stopVoiceTyping() {
         isListening = false
         continuousVoice = false
+        isVoiceHeld = false
         voiceStatusText.visibility = View.GONE
-        buildToolbar()
-        try { speechRecognizer?.stopListening() } catch (_: Exception) {}
+        updateMicButtonVisual()
+        try { speechRecognizer?.stopListening() } catch (_: Throwable) {}
     }
 
     private fun handleSpokenText(spoken: String) {
