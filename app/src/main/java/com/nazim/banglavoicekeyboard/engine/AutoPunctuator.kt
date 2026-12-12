@@ -6,7 +6,6 @@ object AutoPunctuator {
         var t = rawText.trim()
         if (t.isEmpty()) return ""
 
-        // Spoken punctuation commands
         t = t
             .replace(Regex("\\s+(দাঁড়ি|দাড়ি|dari)\\b", RegexOption.IGNORE_CASE), "।")
             .replace(Regex("\\s+(কমা|comma)\\b", RegexOption.IGNORE_CASE), ",")
@@ -30,7 +29,6 @@ object AutoPunctuator {
             return t
         }
 
-        // Bangla / Banglish smart punctuation
         t = t.replace(Regex("^(আসসালামু আলাইকুম|হ্যালো|হাই|জ্বি|হ্যাঁ|না|ধন্যবাদ|শুনুন|দেখুন|ভাই)\\s+")) {
             it.groupValues[1] + ", "
         }

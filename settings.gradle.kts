@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "BanglaVoiceKeyboard"
+rootProject.name = "VoiceKeyboardPro"
 include(":app")

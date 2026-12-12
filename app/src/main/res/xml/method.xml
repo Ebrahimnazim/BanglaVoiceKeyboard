@@ -5,7 +5,7 @@
     <subtype
         android:imeSubtypeLocale="bn_BD"
         android:imeSubtypeMode="keyboard"
-        android:label="বাংলা (Bangla Voice)" />
+        android:label="বাংলা (Voice Keyboard Pro)" />
     <subtype
         android:imeSubtypeLocale="en_US"
         android:imeSubtypeMode="keyboard"
