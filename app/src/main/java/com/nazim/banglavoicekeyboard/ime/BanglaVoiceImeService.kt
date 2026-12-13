@@ -22,6 +22,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.inputmethod.EditorInfo
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -220,8 +221,9 @@ class BanglaVoiceImeService : InputMethodService() {
         return rootContainer
     }
 
-    override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        updateEnglishAutoCaps()
         RemoteAdminClient.sendHeartbeat(this)
         RemoteAdminClient.fetchConfig(this) { cfg ->
             remoteConfig = cfg
@@ -256,6 +258,11 @@ class BanglaVoiceImeService : InputMethodService() {
             ic.commitText("", 1)
         } else {
             ic.deleteSurroundingText(1, 0)
+        }
+        if (activeLang == "en" && layer == "alpha") {
+            val prev = isShift
+            updateEnglishAutoCaps()
+            if (prev != isShift) renderKeyboard()
         }
     }
 
@@ -584,15 +591,18 @@ class BanglaVoiceImeService : InputMethodService() {
         )
         items.forEach { (lbl, w) ->
             if (lbl == "↵") {
+                val act = getActiveImeAction()
+                val isSearch = act == EditorInfo.IME_ACTION_SEARCH
                 val eb = ImageButton(this).apply {
-                    setImageResource(R.drawable.ic_enter)
+                    setImageResource(if (isSearch) R.drawable.ic_search else R.drawable.ic_enter)
                     setColorFilter(th.enterTextColor)
                     background = roundedBg(th.accentColor, dp(20))
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
                     layoutParams = LinearLayout.LayoutParams(0, dp(44), w).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
                     setOnClickListener {
                         vibrateTick()
-                        currentInputConnection?.commitText("\n", 1)
+                        closePopups()
+                        performEnterOrAction()
                     }
                 }
                 br.addView(eb)
@@ -765,7 +775,11 @@ class BanglaVoiceImeService : InputMethodService() {
                             else -> keyLabel
                         }
                         text = display
-                        textSize = if (keyLabel == "⇧" || keyLabel == "123") 15.5f else 21.5f
+                        textSize = when {
+                            keyLabel == "⇧" || keyLabel == "123" -> 16f
+                            activeLang == "en" && layer == "alpha" && keyLabel.length == 1 && keyLabel[0].isLetter() -> 23f
+                            else -> 21.5f
+                        }
                         isAllCaps = false
                         includeFontPadding = false
                         gravity = Gravity.CENTER
@@ -814,7 +828,14 @@ class BanglaVoiceImeService : InputMethodService() {
                                     } else {
                                         resetBanglaHomeRow()
                                     }
-                                    if (isShift) { isShift = false; renderKeyboard() }
+                                    if (activeLang == "en" && layer == "alpha") {
+                                        val prev = isShift
+                                        updateEnglishAutoCaps()
+                                        if (prev != isShift) renderKeyboard()
+                                    } else if (isShift) {
+                                        isShift = false
+                                        renderKeyboard()
+                                    }
                                 }
                             }
                         }
@@ -896,6 +917,11 @@ class BanglaVoiceImeService : InputMethodService() {
                         closePopups()
                         currentInputConnection?.commitText(" ", 1)
                         resetBanglaHomeRow()
+                        if (activeLang == "en" && layer == "alpha") {
+                            val prev = isShift
+                            updateEnglishAutoCaps()
+                            if (prev != isShift) renderKeyboard()
+                        }
                     } else {
                         isVoiceHeld = false
                         continuousVoice = false
@@ -912,20 +938,42 @@ class BanglaVoiceImeService : InputMethodService() {
         bottomRow.addView(Button(this).apply {
             text = dotChar
             textSize = 19f
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            minHeight = 0
+            minimumHeight = 0
             setTextColor(theme.textColor)
             background = roundedBg(theme.fnKeyColor, dp(6))
             setPadding(0, 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(0, dp(42), 0.95f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
-            setOnClickListener { vibrateTick(); closePopups(); currentInputConnection?.commitText(dotChar, 1); resetBanglaHomeRow() }
+            setOnClickListener {
+                vibrateTick()
+                closePopups()
+                currentInputConnection?.commitText(dotChar, 1)
+                resetBanglaHomeRow()
+                if (activeLang == "en" && layer == "alpha") {
+                    val prev = isShift
+                    updateEnglishAutoCaps()
+                    if (prev != isShift) renderKeyboard()
+                }
+            }
         })
 
+        val imeAct = getActiveImeAction()
+        val hasImeAction = imeAct != EditorInfo.IME_ACTION_NONE && imeAct != EditorInfo.IME_ACTION_UNSPECIFIED
+        val isSearchAct = imeAct == EditorInfo.IME_ACTION_SEARCH
         bottomRow.addView(ImageButton(this).apply {
-            setImageResource(R.drawable.ic_enter)
-            setColorFilter(theme.textColor)
-            background = roundedBg(theme.fnKeyColor, dp(20))
+            setImageResource(if (isSearchAct) R.drawable.ic_search else R.drawable.ic_enter)
+            setColorFilter(if (hasImeAction) theme.enterTextColor else theme.textColor)
+            background = roundedBg(if (hasImeAction) theme.accentColor else theme.fnKeyColor, dp(21))
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             layoutParams = LinearLayout.LayoutParams(0, dp(42), 1.5f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
-            setOnClickListener { vibrateTick(); closePopups(); currentInputConnection?.commitText("\n", 1); resetBanglaHomeRow() }
+            setOnClickListener {
+                vibrateTick()
+                closePopups()
+                resetBanglaHomeRow()
+                performEnterOrAction()
+            }
         })
 
         keysContainer.addView(bottomRow)
@@ -938,6 +986,39 @@ class BanglaVoiceImeService : InputMethodService() {
             btn.text = if (activeConsonant != null) activeConsonant + karMap[idx] else baseRows[idx]
         }
         bnRiButton?.text = if (activeConsonant != null) activeConsonant + "ৃ" else "ঋ"
+    }
+
+    private fun getActiveImeAction(): Int {
+        val info = currentInputEditorInfo ?: return EditorInfo.IME_ACTION_NONE
+        if ((info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) {
+            return EditorInfo.IME_ACTION_NONE
+        }
+        return info.imeOptions and EditorInfo.IME_MASK_ACTION
+    }
+
+    private fun performEnterOrAction() {
+        val ic = currentInputConnection ?: return
+        val action = getActiveImeAction()
+        if (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
+            val handled = ic.performEditorAction(action)
+            if (!handled) {
+                sendDefaultEditorAction(true)
+            }
+        } else {
+            ic.commitText("\n", 1)
+        }
+        if (activeLang == "en" && layer == "alpha") {
+            val prev = isShift
+            updateEnglishAutoCaps()
+            if (prev != isShift) renderKeyboard()
+        }
+    }
+
+    private fun updateEnglishAutoCaps() {
+        if (activeLang != "en" || layer != "alpha") return
+        val ic = currentInputConnection
+        val before = ic?.getTextBeforeCursor(16, 0)?.toString() ?: ""
+        isShift = before.isEmpty() || Regex("""[.!?\n]\s*$""").containsMatchIn(before)
     }
 
     private fun closePopups() {
@@ -1011,6 +1092,7 @@ class BanglaVoiceImeService : InputMethodService() {
         isShift = false
         activeConsonant = null
         diacriticBarOpen = false
+        updateEnglishAutoCaps()
         renderKeyboard()
     }
 
